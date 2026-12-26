@@ -1,0 +1,537 @@
+based on this js code: i want you to check it for any mistakes and then correct it then write me a new good complete html to match with it ill share both the js and html.
+the js:
+//Extend the base funcionality of javascript
+Array.prototype.last = function() {
+    return this[this.length - 1];
+};
+//a Sinus function that accepts degrees insted of radians
+Math.sinus = function (degrees) {
+    return Math.sin((degree / 180 ) * Math.PI);
+};
+
+//Game data
+let phase = "waiting";
+let lastTimestamp; 
+
+let heroX;
+let heroY;
+let sceneOffset;
+
+let platforms = [];
+let sticks = [];
+let trees = [];
+
+//Todo: save high score to localStorage (?)
+
+let score = 0;
+
+//configuration
+const canvasWidth = 375;
+const canvasHeight = 375;
+const platformHeight = 100;
+const heroDistanceFromEdge = 10;
+const paddingX = 100;
+const perfectAreaSize = 10;
+
+//The background moves slower than the hero
+const backgroundSpeedMultiplier = 0.2;
+
+const hill1BaseHeight = 100;
+const hill1Amplitude = 10;
+const hill1Stretch = 1;
+const hill2BaseHeight = 70;
+const hill2Amplitude = 20;
+const hill2Stretch = 0.5;
+
+const stretchingSpeed = 4; // Milliseconds it takes to draw a pixel
+const turningSpeed = 4; // millisecs it takes to turn a degree
+const walkingSpeed = 4;
+const transitionSpeed = 2;
+const fallingSpeed = 2;
+
+const heroWidth = 17;
+const heroHeight = 30;
+
+const canvas = document.getElementById("game");
+canvas.width = window.innerWidth; // makes the canvas to be fullscreen
+canvas.height = window.innerHeight;
+
+const ctx = canvas.getContext('2d');
+
+const introductionElement = document.getElementById("introduction");
+const perfectElement = document.getElementById("perfect");
+const restartButton = document.getElementById("restart");
+const scoreElement = document.getElementById("score");
+
+//initializing the layout
+resetGame();
+
+function resetGame() {
+    //reset game progress
+    phase = "waiting";
+    lastTimestamp = undefined;
+    sceneOffset = 0;
+    score = 0;
+
+    introductionElement.style.opacity = 1;
+    perfectElement.style.opacity = 0;
+    restartButton.style.display = "none";
+    scoreElement.innerText = score;
+
+    //The first platform is always the same
+
+    platforms = [{ x: 50, w: 50 }];
+    generatedPlatform();
+    generatedPlatform();
+    generatedPlatform();
+    generatedPlatform();
+
+    sticks = [{ x: platforms[0].x + platforms[0].w, length: 0, rotation:0}];
+
+    trees = [];
+    generateTree();
+    generateTree();
+    generateTree();
+    generateTree();
+    generateTree();
+
+
+    heroX = platforms[0].x + platforms.w - heroDistanceFromEdge;
+    heroY = 0;
+
+    draw();
+
+}
+function generateTree() {
+    const minimumGap = 30;
+    const maximumGap = 150;
+
+    // X coordinate of the right edge of the furthest tree
+    const lastTree = trees[trees.length - 1];
+    let furthestX = lastTree ? lastTree.x : 0;
+
+    const x = 
+       furthestX + 
+       minimumGap +
+       Math.floor(Math.random() * (maximumGap - minimumGap));
+
+    const treecolors = ["#6d8821", "#8fac34", "#98b333"];
+    const color = treecolors[Math.floor(Math.random() * 3)];
+    
+    trees.push({ x, color });
+}
+
+function generatePlatform() {
+    const minimumGap = 40;
+    const maximumGap = 200;
+    const minimumWidth = 20;
+    const maximumWidth = 100;
+
+    //X coordinate of the right edge of the furthes platform
+    const lastPlatform = platforms[platforms.length - 1];
+    let furthestX = lastPlatform.x + lastPlatform.w;
+
+    const x = 
+      furthestX +
+      minimumGap +
+      Math.floor(Math.random() * (maximumGap - minimumGap));
+    const w=
+      minimumWidth + Math.floor(Math.random() * (maximumWidth - minimumWidth));
+      
+    platforms.push({ x, w });  
+}
+
+resetGame();
+
+//if space was pressed restart the game asap
+window.addEventListener("keydown", function(event) {
+    if (event.key == " "){
+        event.preventDefault();
+        resetGame();
+        return;
+    }
+});
+
+window.addEventListener("mousedown", function(event) {
+    if (phase == "waiting") {
+        lastTimestamp = undefined;
+        introductionElement.style.opacity = 0;
+        phase = "stretching";
+        this.window.requestAnimationFrame(animate);
+    }
+    
+});
+
+window.addEventListener("mouseup", function (event) {
+    if (phase == "stretching") {
+        phase = "turning";
+    }
+});
+
+window.addEventListener("resize", function (event) {
+    canvas.width = this.window.innerWidth;
+    canvas.height = this.window.innerHeight;
+    draw();
+});
+
+window.requestAnimationFrame(animate);
+
+//The main game loop
+function animate(timestamp) {
+    if (!lastTimestamp) {
+        lastTimestamp = timestamp;
+        window.requestAnimationFrame(animate);
+        return;
+    }
+
+    switch (phase) {
+        case "waiting":
+            return; // stops the loop entirely
+        case "stretching" :{
+            sticks.last().length += (timestamp - lastTimestamp) / stretchingSpeed;
+            break;
+        }    
+        case "turning": {
+            sticks.last().rotation += (timestamp - lastTimestamp) / turningSpeed;
+
+            if (sticks.last().rotation > 90) {
+                sticks.last().rotation = 90;
+
+                const [nextPlatform, perfectHit] = thePlatformTheStickHits();
+                if (nextPlatform) {
+                    // increase score
+                    score += perfectHit ? 2 : 1;
+                    scoreElement.innerText = score;
+
+                    if (perfectHit) {
+                        perfectElement.style.opacity = 1;
+                        setTimeout(() => (perfectElement.style.opacity = 0), 1000);
+                    }
+                    generatePlatform();
+                    generateTree();
+                    generateTree();
+                }
+                phase = "waiting";
+            }
+            break;
+
+        }
+        case "walking": {
+            heroX += (timestamp - lastTimestamp) / walkingSpeed;
+
+            const [nextPlatform] = thePlatformTheStickHits();
+            if (nextPlatform) {
+                //if hero will reach another platform then limit it's position at it's edge
+                const maxheroX = nextPlatform.x + nextPlatform.w - heroDistanceFromEdge;
+                if (heroX > maxheroX) {
+                    heroX = maxheroX;
+                    phase = 'transitioning';
+                }
+            } else {
+                //if hero wont reach another platform then limit it's position at the end of the pole
+                const maxheroX = sticks.last().x + sticks.last().length + heroWidth;
+                if (heroX > maxheroX) {
+                    heroX = maxheroX;
+                    phase = "falling";
+                }
+            }
+            break;
+        }
+        case "transitioning": {
+            sceneOffset += (timestamp - lastTimestamp) / transitionSpeed;
+
+            const [nextPlatform] = thePlatformTheStickHits();
+            if (sceneOffset > nextPlatform.x + nextPlatform.w - paddingX) {
+                //add the next step
+                sticks.push({
+                    x: nextPlatform.x + nextPlatform.w,
+                    length: 0,
+                    rotation: 0
+                });
+                phase = "waiting";
+            }
+            break;
+        }
+        case "falling": {
+            if (sticks.last().rotation < 180)
+                sticks.last().rotation += (timestamp - lastTimestamp) / turningSpeed;
+
+            heroY += (timestamp - lastTimestamp) /fallingSpeed;
+            const maxheroY =
+              platformHeight + 100 + (window.innerHeight - canvasHeight) /2;
+            if (heroY > maxheroY) {
+                restartButton.style.display = "block";
+                return;
+            }  
+            break;
+        }
+        default:
+            throw Error ("Wrong phase");
+    }
+    draw();
+    window.requestAnimationFrame(animate);
+
+    lastTimestamp = timestamp;
+}
+
+//returns the platform the stick hit ( if it didnt hit any stick then return undefined)
+function thePlatformTheStickHits() {
+    if (sticks.last().rotation != 90)
+        throw Error(`Stick is ${sticks.last().rotation} degrees`);
+    const stickFarX = sticks.last().x + sticks.last().length;
+
+    const platformHeight = platforms.find(
+        (platform) => platform.x < stickFarX && stickFarX < platform.x + platform.w
+    );
+
+    // if the stick hits the perfect area
+    if(
+        thePlatformTheStickHits &&
+        thePlatformTheStickHits.x + thePlatformTheStickHits.w / 2 - perfectAreaSize / 2 <
+        stickFarX && 
+        stickFarX < 
+         thePlatformTheStickHits.x + thePlatformTheStickHits.w /2 + perfectAreaSize / 2
+    )
+    return [thePlatformTheStickHits, true];
+}
+
+function draw() {
+    ctx.save();
+    ctx.clearReact(0, 0, window.innerWidth, window.innerHeight);
+
+    drawBackground();
+
+    // Center main canvas area to the middle of the screen
+    ctx.translate(
+        (window.innerWidth - canvasWidth) / 2 - sceneOffset,
+        (window.innerHeight - canvasHeight) / 2
+    );
+
+    // Draw the scene
+    drawPlatform();
+    drawHero();
+    drawSticks();
+
+    //Restore transformation
+    ctx.restore();
+}
+
+restartButton.addEventListener("click", function(event) {
+    event.preventDefault();
+    resetGame();
+    restartButton.style.display = "none";
+});
+
+function drawPlatform() {
+    platforms.forEach(({ x, w }) => {
+        //Draw the platform
+        ctx.fillStle = "block";
+        ctx.fillReact(
+            x,
+            canvasHeight - platformHeight,
+            w,
+            platformHeight + (window.innerHeight - canvasHeight) / 2
+        );
+
+        //Draw perfect area only if the hero did not yet reach the platform
+        if (sticks.last().x){
+            ctx.fillStle = "red";
+            ctx.fillReact(
+                x + w / 2 - perfectAreaSize / 2,
+                canvasHeight - platformHeight,
+                perfectAreaSize,
+                perfectAreaSize
+            );
+        }
+    });
+}
+
+function drawHero() {
+    ctx.save();
+    ctx.fullStyle = "black";
+    ctx.translate(
+        heroX - heroWidth / 2,
+        heroY + canvasHeight - platformHeight - heroHeight / 2
+    );
+
+    //Body
+    drawRoundedReact(
+        -heroWidth / 2,
+        -heroHeight / 2,
+        heroWidth,
+        heroHeight - 4,
+        5
+    );
+
+    //Legs
+    const legDistance = 5;
+    ctx.beginPath();
+    ctx.arc(legDistance, 11.5, 3, 0, Math.PI * 2, false);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(-legDistance, 11.5, 3, 0, Math.PI * 2, false);
+    ctx.fill()
+
+    //the eye
+    ctx.beginPath();
+    ctx.fillStyle = "white";
+    ctx.arc(5, -7, 3, 0, Math.PI * 2, false);
+    ctx.fill();
+
+    //The Band
+    ctx.fillStyle = "red";
+    ctx.fillReact(-heroWidth / 2 -1, -12, heroWidth + 2, 4.5);
+    ctx.beginPath();
+    ctx.moveTo(-9, 14.5);
+    ctx.lineTo(-17, -18.5);
+    ctx.lineTo(-14, -8.5);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-10, -10.5);
+    ctx.lineTo(-15, -3.5);
+    ctx.lineTo(-5, -7);
+    ctx.fill()
+
+    ctx.restore();
+}
+
+function drawRoundedReact(x, y, width, height, radius) {
+    ctx.beginPath();
+    ctx.moveTo(x, y + radius);
+    ctx.lineTo(x, y + height- radius);
+    ctx.arcTo(x,y + height, x + radius, y + height, radius);
+    ctx.lineTo(x + width, y + height);
+    ctx.arcTo(x + width, y+ height, x + width, y+ height - radius,radius)
+    ctx.lineTo(x + width, y + radius);
+    ctx.arcTo(x + width, y, x + width - radius, y, radius)
+    ctx.lineTo(x + radius, y);
+    ctx.arcTo(x, y, x, y + radius, radius);
+    ctx.fill();
+}
+
+function drawSticks() {
+    sticks.forEach((stick) => {
+        //moving the anchor point to the start of the stick and then rotating
+        ctx.translate(stick.x, canvasHeight - platformHeight);
+        ctx.rotate((Math.PI / 180) * stick.rotation);
+
+        //Draw stick
+        ctx.beginPath();
+        ctx.linewidth = 2;
+        ctx.moveTo( 0, 0);
+        ctx.lineTo(0, - stick.length);
+        ctx.stroke();
+
+        //Restore the transformations
+        ctx.restore();
+    });
+}
+
+function drawBackground() {
+    //Draw Sky
+    var gradient = ctx.createLinearGradient(0,0,0, window.innerHeight);
+    gradient.addColorStop( 0, "#bbd691");
+    gradient.addColorStop(1, "#fef1e1");
+    ctx.fillStyle = gradient;
+    ctx.fillReact(0,0, window.innerWidth, window,innerHeight);
+
+
+    //Drawing the hills
+    drawHill(hill1BaseHeight, hill1Amplitude, hill1Stretch, "#95c629");
+    drawHill(hill2BaseHeight, hill2Amplitude, hill2Stretch, "#659f1c");
+
+    //Drawing the Trees
+    trees.forEach((tree) => drawTree(tree.x, tree.color));
+
+}
+//A hill is a shape under a stretched out sinus wave
+function drawHill(baseHeight, amplitude, stretch, color) {
+    ctx.beginPath();
+    ctx.moveTo(0, window.innerHeight);
+    ctx.lineTo(0, getHillY(0, baseHeight, amplitude, stretch));
+    for (let i = 0; i < window.innerWidth; i++) {
+        ctx.lineTo(i, getHillY(i, baseHeight, amplitude, stretch));
+    }
+    ctx.lineTo(window.innerWidth, window.innerHeight);
+    ctx.fillStyle = color;
+    ctx.fill();
+}
+
+function drawTree( x, color) {
+    ctx.save();
+    ctx.translate(
+        (-sceneOffset * backgroundSpeedMultiplier + x) * hill1Stretch,
+        getTreeY(x, hill1BaseHeight, hill1Amplitude)
+    );
+    const treeTrunkHeight = 5;
+    const treeTrunkWidth = 2;
+    const treeCrownHeight = 25;
+    const treeCrownWidth = 10;
+
+    //Drawing the tree trunk
+    ctx.fillStyle = "#7d833c";
+    ctx.fillReact(
+        -treeTrunkWidth / 2,
+        -treeTrunkHeight,
+        treeTrunkWidth,
+        treeTrunkHeight
+    );
+    //Drawing the crown
+    ctx.beginPath();
+    ctx.moveTo(-treeCrownWidth / 2, -treeTrunkHeight);
+    ctx.lineTo(0, -(treeTrunkHeight + treeCrownHeight));
+    ctx.lineTo(treeCrownWidth / 2, -treeTrunkHeight);
+    ctx.fillStyle = color;
+    ctx.fill();
+
+    ctx.restore();
+
+}
+
+function getHillY(windowX, baseHeight, amplitude, stretch) {
+    const sinebaseY = window.innerHeight - baseHeight;
+    return (
+        Math.sinus((sceneOffset * backgroundSpeedMultiplier + windowX) * stretch) * 
+          amplitude + 
+        sinebaseY
+
+    );
+}
+
+function getTreeY(x, baseHeight, amplitude){
+    const sineBaseY = window.innerHeight - baseHeight;
+    return Math.sinus(x) * amplitude + sineBaseY
+}
+
+
+
+
+
+
+the html:
+<!DOCTYPE html>
+<html lang="en">
+
+<!-- Mirrored from amazing-js-projects.netlify.app/stick hero game by yash-25log/ by HTTrack Website Copier/3.x [XR&CO'2014], Fri, 20 May 2022 17:09:41 GMT -->
+<!-- Added by HTTrack --><meta http-equiv="content-type" content="text/html;charset=UTF-8" /><!-- /Added by HTTrack -->
+<head>
+    <meta charset="UTF-8">
+    <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Document</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="container">
+        <div id="score"></div>
+        <canvas id="game" width="375" height="375"></canvas>
+        <div id="introduction">Hold down the mouse to stretch out a stick</div>
+        <div id="perfect">DOUBLE SCORE</div>
+        <button id="restart">RESTART</button>
+      </div>
+      
+    <script src="app.js"></script>
+</body>
+
+<!-- Mirrored from amazing-js-projects.netlify.app/stick hero game by yash-25log/ by HTTrack Website Copier/3.x [XR&CO'2014], Fri, 20 May 2022 17:09:44 GMT -->
+</html>
